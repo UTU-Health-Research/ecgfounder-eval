@@ -1,0 +1,9 @@
+torch>=2.0
+numpy
+pandas
+scipy
+scikit-learn
+tqdm
+wfdb
+vitaldb
+huggingface_hub

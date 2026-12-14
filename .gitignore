@@ -218,3 +218,13 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Data, checkpoints and outputs (never committed)
+data/
+checkpoints/
+results/
+*.pth
+*.npy
+*.npz
+*.mat
+*.hea
