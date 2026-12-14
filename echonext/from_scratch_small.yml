@@ -1,0 +1,13 @@
+tasks:
+  - shd_moderate_or_greater_flag
+model: ecgfounder
+train:
+  batch_size: 256
+  #epochs: 5
+  epochs: 100
+  lr: 0.0005
+  early_stop_lr: 0.00001
+  patience: 5
+  burnin: 4
+  weight_decay: 0.00001
+
