@@ -1,7 +1,7 @@
 # ecgfounder-eval
 
 Code for evaluating the ECG foundation model [ECGFounder](https://github.com/PKUDigitalHealth/ECGFounder)
-at new sites, for labels it was trained on (known) and labels it was not (novel). It covers three
+at new sites, for labels it was trained on (known) and labels it was not (novel). It covers four
 settings, each with its own folder and instructions:
 
 | Folder | Data | Leads | Labels |
@@ -9,6 +9,7 @@ settings, each with its own folder and instructions:
 | [`pediatric/`](pediatric/README.md) | Zhengzhou pediatric ECG database (Figshare) | 12 | 29 known + 6 novel |
 | [`cinc/`](cinc/README.md) | PhysioNet/CinC Challenge 2021: Chapman, CPSC, G12EC, PTB (adults) | 12 | 17 known |
 | [`vitaldb/`](vitaldb/README.md) | VitalDB intraoperative ECG + VitalDB Arrhythmia Database | 1 (lead II) | 5 known + 4 novel |
+| [`echonext/`](echonext/README.md) | EchoNext, structural heart disease (PhysioNet) | 12 | 1 novel |
 
 For each setting, `run.py --model ...` compares:
 

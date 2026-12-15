@@ -374,12 +374,16 @@ class Net1D(nn.Module):
             return out
 
 
-def ecgfounder_net1d(in_channels: int, n_classes: int) -> Net1D:
+def ecgfounder_net1d(in_channels: int, n_classes: int, dropout: float = 0.0) -> Net1D:
     """Net1D with the ECGFounder configuration (12-lead or 1-lead)."""
-    return Net1D(
+    model = Net1D(
         in_channels=in_channels, base_filters=64, ratio=1,
         filter_list=[64, 160, 160, 400, 400, 1024, 1024],
         m_blocks_list=[2, 2, 2, 3, 3, 4, 4],
         kernel_size=16, stride=2, groups_width=16,
-        use_bn=False, use_do=False, n_classes=n_classes,
+        use_bn=False, use_do=dropout > 0, n_classes=n_classes,
     )
+    for m in model.modules():
+        if isinstance(m, nn.Dropout):
+            m.p = dropout
+    return model
