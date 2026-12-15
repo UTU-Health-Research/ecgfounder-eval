@@ -25,19 +25,18 @@ import numpy as np
 import pandas as pd
 import torch
 import torch.nn as nn
-from scipy.signal import butter, filtfilt, iirnotch, medfilt
 from sklearn.metrics import roc_auc_score
 from torch.utils.data import DataLoader, Dataset
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from common.ecg import load_backbone, per_label_auroc, set_seeds, z_score  # noqa: E402
+from common.ecg import filter_ecg, load_backbone, per_label_auroc, set_seeds, z_score  # noqa: E402
 from common.net1d import ecgfounder_net1d  # noqa: E402
 from common.resnet import SEResNet1D  # noqa: E402
 
 LABEL = "shd_moderate_or_greater_flag"
 NORMAL_ECG_TASK_INDEX = 2    # row of NORMAL ECG in ECGFounder's 150-label head
-FS_IN, N_SAMPLES = 250, 5000
+FS_IN, N_SAMPLES, NOTCH_HZ = 250, 5000, 50
 N_VAL = 1000                 # validation uses the first 1,000 recordings of the val split
 BATCH_SIZE, WEIGHT_DECAY, DROPOUT = 256, 1e-5, 0.2
 PLATEAU_PATIENCE, PLATEAU_FACTOR, MIN_LR = 10, 0.1, 1e-5
@@ -51,21 +50,6 @@ TRAIN = {
     "resnet":      dict(lr=3e-3, epochs=100, burn_in=4, patience=2),
 }
 SMALL_BUDGET = 100           # net1d is unstable at lr 3e-3 with this few recordings
-
-
-def filter_ecg(sig, fs):
-    """50 Hz notch, 0.67-40 Hz band-pass, then subtraction of a 0.4 s running
-    median (baseline wander). Same filter as the ECGFounder repository (MIT,
-    Copyright (c) 2025 PKUDigitalHealth)."""
-    kernel = int(0.4 * fs) + 1
-    kernel += kernel % 2 == 0
-    notch = iirnotch(50, 30, fs)
-    band = butter(N=4, Wn=[0.67, 40], btype="bandpass", fs=fs)
-    out = np.zeros_like(sig)
-    for c in range(sig.shape[0]):
-        out[c] = filtfilt(*notch, sig[c])
-        out[c] = filtfilt(*band, out[c])
-    return out - np.stack([medfilt(lead, kernel_size=kernel) for lead in out])
 
 
 def resample(sig, n_out):
@@ -91,7 +75,7 @@ class EchoNextDataset(Dataset):
         if self.ecg is None:
             self.ecg = np.load(self.path, mmap_mode="r")
         sig = np.nan_to_num(self.ecg[self.rows[i]], nan=0)[0].T      # (1, 2500, 12) -> (12, 2500)
-        sig = z_score(resample(filter_ecg(sig, FS_IN), N_SAMPLES))
+        sig = z_score(resample(filter_ecg(sig, FS_IN, NOTCH_HZ), N_SAMPLES))
         return torch.from_numpy(sig.astype(np.float32)), torch.tensor([self.y[i]])
 
 

@@ -58,7 +58,7 @@ class BasicBlock(nn.Module):
 class SEResNet1D(nn.Module):
     CHANNELS = [64, 128, 256, 512]
 
-    def __init__(self, in_channels: int, n_classes: int):
+    def __init__(self, in_channels: int, n_classes: int, kaiming_init: bool = True):
         super().__init__()
         ch = self.CHANNELS
         self.inplanes = ch[0]
@@ -76,12 +76,13 @@ class SEResNet1D(nn.Module):
         self.avgpool = nn.AdaptiveAvgPool1d(1)
         self.fc = nn.Linear(ch[3], n_classes)
 
-        for m in self.modules():
-            if isinstance(m, nn.Conv1d):
-                nn.init.kaiming_normal_(m.weight, mode="fan_out", nonlinearity="relu")
-            elif isinstance(m, nn.BatchNorm1d):
-                nn.init.constant_(m.weight, 1)
-                nn.init.constant_(m.bias, 0)
+        if kaiming_init:     # otherwise PyTorch's default initialisation
+            for m in self.modules():
+                if isinstance(m, nn.Conv1d):
+                    nn.init.kaiming_normal_(m.weight, mode="fan_out", nonlinearity="relu")
+                elif isinstance(m, nn.BatchNorm1d):
+                    nn.init.constant_(m.weight, 1)
+                    nn.init.constant_(m.bias, 0)
 
     def _make_layer(self, planes, blocks, stride=1):
         downsample = None

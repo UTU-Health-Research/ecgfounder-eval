@@ -1,8 +1,7 @@
 """
-Signal handling, data loading, inference and metrics shared by the 12-lead
-experiments (pediatric and CinC).
+Signal handling, data loading, inference and metrics shared by the experiments.
 
-Training draws one random 10 s clip per recording per epoch. Evaluation covers
+Pediatric and CinC use the clip and patch datasets below. Training draws one random 10 s clip per recording per epoch. Evaluation covers
 the whole recording with overlapping 10 s patches (overlap 256 samples, plus a
 last patch anchored at the end) and averages the sigmoid outputs.
 """
@@ -11,6 +10,7 @@ import random
 import numpy as np
 import pandas as pd
 import torch
+from scipy.signal import butter, filtfilt, iirnotch, medfilt
 from sklearn.metrics import roc_auc_score
 from torch.utils.data import Dataset
 from tqdm import tqdm
@@ -31,6 +31,21 @@ def set_seeds(seed: int) -> None:
 def z_score(signal: np.ndarray) -> np.ndarray:
     """Per-recording z-score over all leads. signal: (leads, T)."""
     return (signal - np.mean(signal)) / (np.std(signal) + 1e-8)
+
+
+def filter_ecg(sig: np.ndarray, fs: int, notch_hz: float) -> np.ndarray:
+    """Notch, 0.67-40 Hz band-pass, then subtraction of a 0.4 s running median
+    (baseline wander). sig: (leads, T). Same filter as the ECGFounder repository
+    (MIT, Copyright (c) 2025 PKUDigitalHealth), used for EchoNext and Icentia11k."""
+    kernel = int(0.4 * fs) + 1
+    kernel += kernel % 2 == 0
+    notch = iirnotch(notch_hz, 30, fs)
+    band = butter(N=4, Wn=[0.67, 40], btype="bandpass", fs=fs)
+    out = np.zeros_like(sig)
+    for c in range(sig.shape[0]):
+        out[c] = filtfilt(*notch, sig[c])
+        out[c] = filtfilt(*band, out[c])
+    return out - np.stack([medfilt(lead, kernel_size=kernel) for lead in out])
 
 
 def random_clip(signal: np.ndarray, clip_len: int, rng: np.random.Generator) -> np.ndarray:
