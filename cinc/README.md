@@ -17,13 +17,12 @@ and point `--root` at the `training/` folder (containing `chapman_shaoxing/`, `n
 ```bash
 python cinc/prepare_data.py --root path/to/challenge-2021/1.0.3/training   # -> data/cinc/{Chapman,CPSC,G12EC,PTB}.csv
 python cinc/run.py --dataset CPSC --model direct
-python cinc/run.py --dataset CPSC --model ft     --budgets 100 500 1000 3000 6000 8000 10000 full
-python cinc/run.py --dataset CPSC --model net1d  --budgets 100 500 1000 3000 6000 8000 10000 full
-python cinc/run.py --dataset CPSC --model resnet --budgets 100 500 1000 3000 6000 8000 10000 full
+python cinc/run.py --dataset CPSC --model ft     --budgets 100 500 1000 3000 full
+python cinc/run.py --dataset CPSC --model net1d  --budgets 100 500 1000 3000 full
+python cinc/run.py --dataset CPSC --model resnet --budgets 100 500 1000 3000 full
 ```
 
-`--dataset` can be `Chapman`, `CPSC`, `G12EC` or `PTB`. Budgets at or above the size of the training
-pool are skipped. For Chapman, the paper's ResNet runs also used `20000 30000`.
+`--dataset` can be `Chapman`, `CPSC`, `G12EC` or `PTB`. Results go to `results/cinc/<dataset>/`.
 
 ## What it does
 
@@ -31,19 +30,43 @@ pool are skipped. For Chapman, the paper's ResNet runs also used `20000 30000`.
   G12EC = Georgia, PTB = PTB + PTB-XL. Only recording headers are read.
   - Kept: adults (age ≥ 18) with sex recorded and at least one of 17 labels (SNOMED-CT codes).
   - SNOMED 164947007 (prolonged PR interval) counts as 1st degree AV block (270492004).
-  - This gives 41,757 / 5,975 / 8,825 / 21,122 recordings; `run.py` then keeps only 500 Hz
-    recordings (PTB: 21,033).
-- **Split**: the recordings are shuffled with seed 42; the first min(2,000, 20 %) form the test set
-  and the rest the training pool. Each budget is a random sample of the pool (seed 42).
-- **Training**: random 10 s clips, BCE loss, Adam (no weight decay), batch 256, a fixed number of
-  epochs and no validation set.
-  - Fine-tuning runs 10 epochs at lr 1e-4. All 17 labels are known to ECGFounder, so each row of
-    the new output layer starts from the matching pretrained row.
-  - The scratch models run 30 epochs at lr 1e-3.
-- **Evaluation**: overlapping 10 s patches with averaged predictions, and macro-AUROC over the labels
-  present in the test set.
+  - Only 500 Hz recordings are used: 41,757 / 5,975 / 8,825 / 21,033 recordings.
+- **Split** (`splits/`): 72/8/20 % train/validation/test by recording, stratified on the 17 labels
+  (seed 42). The files list the record names of each split, so the split is exactly the paper's.
+  A label is evaluated if it has at least 5 positives in the dataset.
+- **Subsets**: each budget is a random sample of the training set (seed 42).
+- **Training**: one random 10 s clip per recording and epoch, z-score normalisation per recording,
+  BCE loss, Adam (weight decay 1e-5), batch 32, at most 50 epochs.
+  - The learning rate is reduced when validation macro-AUROC plateaus. Early stopping uses
+    patience 10, and the best validation epoch is kept.
+  - Fine-tuning uses lr 1e-4 (reduced ×0.1 after 3 epochs without improvement; training stops
+    below 1e-5). All 17 labels are known to ECGFounder, so each row of the new output layer
+    starts from the matching pretrained row.
+  - The scratch models use lr 1e-3 (reduced ×0.5 after 5 epochs; training stops below 1e-6).
+- **Evaluation**: predictions averaged over sliding 10 s windows (overlap 256 samples) covering the
+  whole recording, for validation and test. `run.py` prints macro-AUROC over all evaluated labels,
+  and over those with at least 10 test positives (this differs only for CPSC).
 
-The rows of each CSV, and therefore the shuffled split, depend on the order in which the files are
-read. The test sets are thus seeded and reproducible, but not record-for-record identical to the
-paper's. `direct` on CPSC gives macro-AUROC 0.915 with the paper's record order and 0.911 with the
-order produced here.
+Test macro-AUROC over all evaluated labels (CPSC: 13, PTB: 16, others: 17):
+
+| Model | Chapman | CPSC | G12EC | PTB |
+|---|---|---|---|---|
+| `direct` | 0.950 | 0.892 | 0.939 | 0.937 |
+| `ft` 100 | 0.958 | 0.872 | 0.943 | 0.941 |
+| `ft` 500 | 0.962 | 0.881 | 0.950 | 0.953 |
+| `ft` 1000 | 0.964 | 0.913 | 0.952 | 0.958 |
+| `ft` 3000 | 0.972 | 0.942 | 0.955 | 0.965 |
+| `ft` full | 0.980 | 0.940 | 0.956 | 0.976 |
+| `net1d` 100 | 0.760 | 0.690 | 0.747 | 0.717 |
+| `net1d` 500 | 0.846 | 0.809 | 0.820 | 0.837 |
+| `net1d` 1000 | 0.877 | 0.853 | 0.854 | 0.889 |
+| `net1d` 3000 | 0.935 | 0.905 | 0.907 | 0.937 |
+| `net1d` full | 0.972 | 0.923 | 0.930 | 0.964 |
+| `resnet` 100 | 0.714 | 0.661 | 0.742 | 0.728 |
+| `resnet` 500 | 0.857 | 0.807 | 0.828 | 0.843 |
+| `resnet` 1000 | 0.895 | 0.846 | 0.870 | 0.874 |
+| `resnet` 3000 | 0.941 | 0.896 | 0.903 | 0.935 |
+| `resnet` full | 0.975 | 0.919 | 0.930 | 0.967 |
+
+CPSC with at least 10 test positives (9 labels): `direct` 0.918, `ft` 100 0.931, `ft` full 0.967.
+A different GPU can change the last digit.

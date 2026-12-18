@@ -4,7 +4,7 @@ Build one CSV per dataset from the PhysioNet/CinC Challenge 2021 training data.
 Reads the WFDB headers (.hea) only. Keeps adults (age >= 18) with sex recorded
 as Male or Female and at least one of the 17 study labels.
 
-    python cinc/prepare_data.py --root data/cinc/training
+    python cinc/prepare_data.py --root path/to/challenge-2021/1.0.3/training
 
 <root> is the 'training' folder of challenge-2021/1.0.3. Writes
 data/cinc/{Chapman,CPSC,G12EC,PTB}.csv with columns
