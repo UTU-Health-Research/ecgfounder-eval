@@ -46,9 +46,10 @@ python icentia/run.py --model resnet --budgets 100 500 1000 3000 20000 40000 200
   - Fine-tuning uses lr 1e-4 and at most 20 epochs. Each row of the new output layer starts from the
     matching pretrained row.
   - The scratch models use lr 1e-3 and at most 50 epochs.
-- **Evaluation**: AUROC per label and macro-AUROC. `direct` reads ECGFounder's matching outputs.
+- **Evaluation**: AUROC, sensitivity and specificity per label, and macro-AUROC. `direct` reads
+  ECGFounder's matching outputs.
 
-Test macro-AUROC reported in the paper (5,190,770 windows, of which 515,419 for testing):
+Test macro-AUROC reported in the paper (515,357 test windows):
 
 | Model | 100 | 500 | 1000 | 3000 | 20000 | 40000 | 200000 |
 |---|---|---|---|---|---|---|---|
@@ -57,4 +58,4 @@ Test macro-AUROC reported in the paper (5,190,770 windows, of which 515,419 for 
 | `resnet` | 0.622 | 0.882 | 0.954 | 0.969 | 0.982 | 0.985 | 0.988 |
 
 `direct`: 0.951. The window positions and subsets drawn here are seeded, but they are not the ones
-used for the paper, so results will differ slightly.
+used for the paper, so results will differ slightly. The patient split is the same.

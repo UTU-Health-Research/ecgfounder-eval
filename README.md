@@ -18,12 +18,29 @@ For each setting, `run.py --model ...` compares:
 - `ft`: ECGFounder fine-tuned on a given number of local recordings (`--budgets`);
 - `net1d` and `resnet`: the same Net1D architecture and an SE-ResNet1D, both trained from scratch.
 
-Each run writes a CSV of per-label test AUROC to `results/`.
+Each run writes to `results/`:
+
+- `<run>.csv`: per-label test AUROC, sensitivity and specificity. The decision threshold of each
+  label maximises Youden's J (sensitivity + specificity − 1) on the validation set and is applied
+  unchanged to the test set (`common/results.py`).
+- `<run>_predictions.npz`: sample ids, labels and scores for the validation and test sets.
+- `<run>.pth`: the trained weights, only with `--save-weights` (about 120 MB for Net1D models).
+
+After the runs, `python make_tables.py` builds the supplementary tables (sensitivity and
+specificity per label; AUROC difference between fine-tuning and training from scratch) in
+`results/tables/`.
+
+## Splits
+
+This repository contains code only, no recordings or labels; get the data from the sources named in
+each folder. The pediatric, VitalDB and Icentia11k patient splits are recreated by the code (seed 42).
+EchoNext uses the split that comes with the dataset. For CinC, `cinc/split.py` makes a split with the
+paper's method, but not the identical one (see `cinc/README.md`).
 
 ## Setup
 
 ```bash
-pip install -r requirements.txt          # install a CUDA build of PyTorch first if you have a GPU
+pip install -r requirements.txt          # Python 3.12; install a CUDA build of PyTorch first if you have a GPU
 
 # ECGFounder checkpoints (https://huggingface.co/PKUDigitalHealth/ECGFounder)
 huggingface-cli download PKUDigitalHealth/ECGFounder 12_lead_ECGFounder.pth 1_lead_ECGFounder.pth --local-dir checkpoints

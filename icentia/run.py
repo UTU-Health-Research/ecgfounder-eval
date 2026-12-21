@@ -16,7 +16,8 @@ Models
 Input: 10 s at 250 Hz, filtered, resampled to 500 Hz, z-scored. Training: BCE
 loss, Adam (wd 1e-5), batch 64, ReduceLROnPlateau(3, 0.1) on validation
 macro-AUROC, stop at lr < 1e-5 or after 10 epochs without improvement, best
-validation epoch restored.
+validation epoch restored. Sensitivity and specificity use the threshold with
+the highest Youden's J on the validation windows.
 """
 import argparse
 import copy
@@ -36,6 +37,7 @@ from common.ecg import (filter_ecg, load_backbone, macro_auroc, per_label_auroc,
                         set_seeds, z_score)
 from common.net1d import ecgfounder_net1d  # noqa: E402
 from common.resnet import SEResNet1D  # noqa: E402
+from common.results import add_thresholds, save_run  # noqa: E402
 
 # label -> row of ECGFounder's 150-label head
 TASK_INDEX = {"NSR": 1, "AFIB": 5, "AFL": 32}
@@ -166,9 +168,12 @@ def train(model, cfg, train_dl, val_dl, device):
     return model
 
 
-def report(gt, pred, out_csv):
-    table = per_label_auroc(gt, pred, LABELS, ["KNOWN"] * len(LABELS))
-    table.to_csv(out_csv, index=False)
+def report(val, test, out_csv, model=None):
+    """val, test: (windows, labels, scores)."""
+    val, test = ((df["record"] + "_" + df["start"].astype(str), y, p) for df, y, p in (val, test))
+    table = add_thresholds(per_label_auroc(*test[1:], LABELS, ["KNOWN"] * len(LABELS)),
+                           *val[1:], *test[1:])
+    save_run(out_csv, table, LABELS, val, test, model)
     print(f"  test macro-AUROC {table.auroc.mean():.3f}  -> {out_csv}")
 
 
@@ -182,6 +187,8 @@ def main():
                     help="folder with windows_p*.csv and windows/")
     ap.add_argument("--checkpoint", type=Path, default=Path("checkpoints/1_lead_ECGFounder.pth"))
     ap.add_argument("--out-dir", type=Path, default=Path("results/icentia"))
+    ap.add_argument("--save-weights", action="store_true",
+                    help="also save the trained weights (<out-dir>/<model>_<budget>.pth)")
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--seed", type=int, default=2025, help="initialisation and shuffling")
     args = ap.parse_args()
@@ -193,17 +200,21 @@ def main():
         ap.error(f"no windows_p*.csv in {args.data_dir}; run icentia/build_windows.py first")
     df = pd.concat([pd.read_csv(f) for f in files], ignore_index=True)
     train_df, val_df, test_df = (df[df["split"] == s] for s in ("train", "val", "test"))
+    val_df = subsample(val_df, N_VAL)
     print(f"train {len(train_df)}  val {len(val_df)}  test {len(test_df)} windows")
+    val_dl = make_loader(val_df, args.data_dir, workers=args.workers)
     test_dl = make_loader(test_df, args.data_dir, workers=args.workers)
 
     if args.model == "direct":
         model = ecgfounder_net1d(in_channels=1, n_classes=150)
         load_backbone(model, args.checkpoint)
-        gt, pred150 = predict(model.to(device), test_dl, device)
-        report(gt, pred150[:, list(TASK_INDEX.values())], args.out_dir / "direct.csv")
+        model.to(device)
+        val, test = ((df, gt, pred150[:, list(TASK_INDEX.values())]) for df, (gt, pred150) in
+                     ((df, predict(model, dl, device)) for df, dl in
+                      ((val_df, val_dl), (test_df, test_dl))))
+        report(val, test, args.out_dir / "direct.csv")
         return
 
-    val_dl = make_loader(subsample(val_df, N_VAL), args.data_dir, workers=args.workers)
     for n in args.budgets:
         sub = subsample(train_df, n)
         print(f"\n[{args.model} | budget {n}] {len(sub)} training windows")
@@ -211,7 +222,8 @@ def main():
         train_dl = make_loader(sub, args.data_dir, shuffle=True, workers=args.workers)
         model = build_model(args.model, args.checkpoint).to(device)
         model = train(model, TRAIN[args.model], train_dl, val_dl, device)
-        report(*predict(model, test_dl, device), args.out_dir / f"{args.model}_{n}.csv")
+        report((val_df, *predict(model, val_dl, device)), (test_df, *predict(model, test_dl, device)),
+               args.out_dir / f"{args.model}_{n}.csv", model if args.save_weights else None)
 
 
 if __name__ == "__main__":

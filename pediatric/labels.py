@@ -90,7 +90,7 @@ def label_vector(desc) -> np.ndarray:
 
 
 def prepare_splits(df: pd.DataFrame):
-    """Patient-level 70/10/20 split (seed 42). Recordings with none of the
+    """Patient-level 72/8/20 split (seed 42). Recordings with none of the
     35 labels are dropped after splitting. Returns train, val, test frames
     with a 'label' column holding the 35-dim vectors."""
     df = df.copy()

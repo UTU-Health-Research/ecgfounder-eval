@@ -18,7 +18,8 @@ Input: lead II, 0.5-40 Hz band-pass, z-score. Training: cross-entropy, Adam
 (wd 1e-5), batch 32, up to 50 epochs, ReduceLROnPlateau(3, 0.1) on validation
 macro-AUROC, stop at lr < 1e-5 or after 10 epochs without improvement, best
 validation epoch restored. Test labels with fewer than 10 windows are not
-scored.
+scored. Sensitivity and specificity use the threshold with the highest Youden's
+J on the validation windows.
 """
 import argparse
 import copy
@@ -26,6 +27,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import torch
 import torch.nn as nn
 from scipy.signal import butter, filtfilt
@@ -37,6 +39,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from common.net1d import ecgfounder_net1d  # noqa: E402
 from common.resnet import SEResNet1D  # noqa: E402
+from common.results import add_thresholds, save_run  # noqa: E402
 import labels as L  # noqa: E402
 
 FS, N_SAMPLES = 500, 5000
@@ -146,16 +149,26 @@ def train(model, train_dl, val_dl, device, lr):
     return model
 
 
-def report(probs, y, out_csv):
-    import pandas as pd
+def direct_scores(p150):
+    scores = np.repeat(1.0 - p150[:, [L.NORMAL_ECG_TASK_INDEX]], L.N_CLASSES, axis=1)
+    for pos, rows in L.KNOWN_ROWS.items():
+        scores[:, pos] = p150[:, list(rows)].max(axis=1)
+    return scores
+
+
+def report(val, test, out_csv, model=None):
+    """val, test: (windows, scores, class index of each window)."""
+    _, probs, y = test
     rows = []
     for c, name in enumerate(L.CLASSES):
         pos = int((y == c).sum())
         valid = pos >= MIN_TEST_POSITIVES and pos < len(y)
         rows.append({"label": name, "subset": L.SUBSETS[c], "n_pos": pos, "n_neg": len(y) - pos,
                      "auroc": roc_auc_score(y == c, probs[:, c]) if valid else np.nan})
-    t = pd.DataFrame(rows)
-    t.to_csv(out_csv, index=False)
+    # one-vs-rest labels, one column per class
+    val, test = ((df["window_id"], np.eye(L.N_CLASSES, dtype=int)[y], p) for df, p, y in (val, test))
+    t = add_thresholds(pd.DataFrame(rows), *val[1:], *test[1:])
+    save_run(out_csv, t, L.CLASSES, val, test, model)
     k = t.loc[t.subset == "KNOWN", "auroc"].mean()
     nv = t.loc[t.subset == "NOVEL", "auroc"].mean()
     print(f"  test macro-AUROC  known {k:.3f}  novel {nv:.3f}  all {t.auroc.mean():.3f}  -> {out_csv}")
@@ -170,6 +183,8 @@ def main():
                     help="folder with windows_split.csv and windows/")
     ap.add_argument("--checkpoint", type=Path, default=Path("checkpoints/1_lead_ECGFounder.pth"))
     ap.add_argument("--out-dir", type=Path, default=Path("results/vitaldb"))
+    ap.add_argument("--save-weights", action="store_true",
+                    help="also save the trained weights (<out-dir>/<model>_<budget>.pth)")
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--seed", type=int, default=L.SEED)
     args = ap.parse_args()
@@ -179,16 +194,17 @@ def main():
     csv = args.data_dir / "windows_split.csv"
 
     if args.model == "direct":
-        _, _, test = L.prepare_splits(csv)
+        _, val, test = L.prepare_splits(csv)
         model = ecgfounder_net1d(in_channels=1, n_classes=150)
         ck = torch.load(args.checkpoint, map_location=device, weights_only=False)
         model.load_state_dict(ck.get("state_dict", ck))
-        p150, y = predict(model.to(device), loader(test, args.data_dir, workers=args.workers),
-                          device, softmax=False)
-        scores = np.repeat(1.0 - p150[:, [L.NORMAL_ECG_TASK_INDEX]], L.N_CLASSES, axis=1)
-        for pos, rows in L.KNOWN_ROWS.items():
-            scores[:, pos] = p150[:, list(rows)].max(axis=1)
-        report(scores, y, args.out_dir / "direct.csv")
+        model.to(device)
+        parts = []
+        for df in (val, test):
+            p150, y = predict(model, loader(df, args.data_dir, workers=args.workers),
+                              device, softmax=False)
+            parts.append((df, direct_scores(p150), y))
+        report(*parts, args.out_dir / "direct.csv")
         return
 
     for b in args.budgets:
@@ -203,8 +219,8 @@ def main():
         test_dl = loader(test_df, args.data_dir, workers=args.workers)
         model = build_model(args.model, args.checkpoint, device).to(device)
         model = train(model, train_dl, val_dl, device, LR[args.model])
-        probs, y = predict(model, test_dl, device)
-        report(probs, y, args.out_dir / f"{args.model}_{b}.csv")
+        report((val_df, *predict(model, val_dl, device)), (test_df, *predict(model, test_dl, device)),
+               args.out_dir / f"{args.model}_{b}.csv", model if args.save_weights else None)
 
 
 if __name__ == "__main__":

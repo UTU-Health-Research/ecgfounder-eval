@@ -228,3 +228,5 @@ results/
 *.npz
 *.mat
 *.hea
+*.csv
+*.gz
