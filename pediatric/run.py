@@ -16,7 +16,8 @@ Models
 Training: random 10 s clips, BCE loss, Adam (wd 1e-5), batch 32, up to 50
 epochs, ReduceLROnPlateau on validation macro-AUROC, early stopping
 (patience 10), best validation epoch restored. Evaluation: patch-averaged
-predictions on the held-out test patients.
+predictions on the held-out test patients. Sensitivity and specificity use the
+threshold with the highest Youden's J on the validation patients.
 """
 import argparse
 import copy
@@ -37,6 +38,7 @@ from common.ecg import (ClipDataset, PatchDataset, load_backbone, macro_auroc,  
                         per_label_auroc, predict_patches, set_seeds)
 from common.net1d import ecgfounder_net1d  # noqa: E402
 from common.resnet import SEResNet1D  # noqa: E402
+from common.results import add_thresholds, save_run  # noqa: E402
 import labels as L  # noqa: E402
 
 TRAIN = {  # lr, scheduler patience, scheduler factor, stop when lr falls below
@@ -110,9 +112,11 @@ def direct_scores(pred150):
     return np.concatenate([known, novel], axis=1)
 
 
-def report(gt, pred, out_csv):
-    table = per_label_auroc(gt, pred, L.LABELS, L.SUBSETS)
-    table.to_csv(out_csv, index=False)
+def report(val, test, out_csv, model=None):
+    """val, test: (dataset, labels, scores)."""
+    val, test = ((ds.keys, y, p) for ds, y, p in (val, test))
+    table = add_thresholds(per_label_auroc(*test[1:], L.LABELS, L.SUBSETS), *val[1:], *test[1:])
+    save_run(out_csv, table, L.LABELS, val, test, model)
     k = table.loc[table.subset == "KNOWN", "auroc"].mean()
     n = table.loc[table.subset == "NOVEL", "auroc"].mean()
     print(f"  test macro-AUROC  known {k:.3f}  novel {n:.3f}  all {table.auroc.mean():.3f}"
@@ -130,6 +134,8 @@ def main():
                     help="WFDB record root (default: <data-dir>/Child_ecg)")
     ap.add_argument("--checkpoint", type=Path, default=Path("checkpoints/12_lead_ECGFounder.pth"))
     ap.add_argument("--out-dir", type=Path, default=Path("results/pediatric"))
+    ap.add_argument("--save-weights", action="store_true",
+                    help="also save the trained weights (<out-dir>/<model>_<budget>.pth)")
     ap.add_argument("--seed", type=int, default=L.SEED)
     args = ap.parse_args()
 
@@ -146,8 +152,10 @@ def main():
     if args.model == "direct":
         model = ecgfounder_net1d(in_channels=12, n_classes=150)
         load_backbone(model, args.checkpoint)
-        gt, pred150 = predict_patches(model.to(device), test_set, device, "test")
-        report(gt, direct_scores(pred150), args.out_dir / "direct.csv")
+        model.to(device)
+        val, test = ((ds, gt, direct_scores(pred150)) for ds, (gt, pred150) in
+                     ((ds, predict_patches(model, ds, device)) for ds in (val_set, test_set)))
+        report(val, test, args.out_dir / "direct.csv")
         return
 
     for b in args.budgets:
@@ -157,8 +165,9 @@ def main():
         set_seeds(args.seed)
         model = build_model(args.model, args.checkpoint).to(device)
         model = train(model, args.model, sub, val_set, load_fn, device, args.seed)
-        gt, pred = predict_patches(model, test_set, device, "test")
-        report(gt, pred, args.out_dir / f"{args.model}_{b}.csv")
+        val, test = ((ds, *predict_patches(model, ds, device)) for ds in (val_set, test_set))
+        report(val, test, args.out_dir / f"{args.model}_{b}.csv",
+               model if args.save_weights else None)
 
 
 if __name__ == "__main__":

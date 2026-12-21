@@ -23,7 +23,11 @@ Training: one random 10 s clip per recording and epoch, z-score per recording,
 BCE loss, Adam (wd 1e-5), batch 32, up to 50 epochs, early stopping after 10
 epochs without an improvement of 1e-4 in validation macro-AUROC; the best
 validation epoch is kept. Validation and test average the predictions over
-sliding 10 s windows covering the whole recording.
+sliding 10 s windows covering the whole recording. Sensitivity and specificity
+use the threshold with the highest Youden's J on the validation recordings.
+
+Test recordings that are copies of another recording are left out; run
+find_duplicates.py first to list them.
 """
 import argparse
 import copy
@@ -44,6 +48,7 @@ from common.ecg import (OVERLAP, SEG_LEN, extract_patches, load_backbone,  # noq
                         random_clip, set_seeds, z_score)
 from common.net1d import ecgfounder_net1d  # noqa: E402
 from common.resnet import SEResNet1D  # noqa: E402
+from common.results import add_thresholds, save_run  # noqa: E402
 
 SEED, FS, MIN_POSITIVES, MIN_TEST_POSITIVES = 42, 500, 5, 10
 BATCH_SIZE, WEIGHT_DECAY, MAX_EPOCHS, PATIENCE, MIN_DELTA = 32, 1e-5, 50, 10, 1e-4
@@ -125,6 +130,17 @@ def read_dataset(data_dir, name):
         print(f"[warn] {missing.sum()} recordings of the split are missing from "
               f"{data_dir / (name + '.csv')}; results will not match exactly")
     return df[~missing].reset_index(drop=True)
+
+
+def drop_duplicates(test, name, data_dir):
+    """Leave out the test recordings that are copies of another recording."""
+    path = data_dir / "test_exclusions.csv"
+    if not path.exists():
+        raise SystemExit(f"{path} not found; run cinc/find_duplicates.py first")
+    listed = pd.read_csv(path)
+    drop = test["record"].isin(listed.loc[listed["dataset"] == name, "record"])
+    print(f"{name}: {drop.sum()} of {len(test)} test recordings left out as duplicates")
+    return test[~drop].reset_index(drop=True)
 
 
 def subsample(train, budget, seed):
@@ -209,12 +225,16 @@ def train(model, cfg, sub, val, y_val, evaluated, device, seed, workers):
     return model
 
 
-def report(y, p, evaluated, out_csv):
+def report(val, test, evaluated, out_csv, model=None):
+    """val, test: (recordings, labels, scores)."""
+    val, test = ((df["record"], y, p) for df, y, p in (val, test))
+    _, y, p = test
     auc = aurocs(y, p, evaluated)
     table = pd.DataFrame({"snomed": CODES, "label": [LABELS[c][0] for c in CODES],
                           "n_pos": y.sum(0).astype(int), "n_neg": (1 - y).sum(0).astype(int),
-                          "auroc": auc, "subset": "KNOWN"})[evaluated]
-    table.to_csv(out_csv, index=False)
+                          "auroc": auc, "subset": "KNOWN"})
+    table = add_thresholds(table, *val[1:], *test[1:])[evaluated]
+    save_run(out_csv, table, CODES, val, test, model)
     common = evaluated & (y.sum(0) >= MIN_TEST_POSITIVES)
     print(f"  test macro-AUROC {np.nanmean(auc[evaluated]):.3f} ({evaluated.sum()} labels), "
           f"{np.nanmean(auc[common]):.3f} with >= {MIN_TEST_POSITIVES} test positives "
@@ -231,6 +251,8 @@ def main():
                     help="folder with the CSVs written by prepare_data.py")
     ap.add_argument("--checkpoint", type=Path, default=Path("checkpoints/12_lead_ECGFounder.pth"))
     ap.add_argument("--out-dir", type=Path, default=Path("results/cinc"))
+    ap.add_argument("--save-weights", action="store_true",
+                    help="also save the trained weights (<out-dir>/<model>_<budget>.pth)")
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--seed", type=int, default=SEED)
     args = ap.parse_args()
@@ -243,25 +265,28 @@ def main():
     df = read_dataset(args.data_dir, args.dataset)
     evaluated = (df[CODES].sum() >= MIN_POSITIVES).to_numpy()
     parts = {s: df[df["split"] == s].reset_index(drop=True) for s in ("train", "val", "test")}
+    parts["test"] = drop_duplicates(parts["test"], args.dataset, args.data_dir)
     print(f"{args.dataset}: train {len(parts['train'])}  val {len(parts['val'])}  "
           f"test {len(parts['test'])} recordings, {evaluated.sum()} labels evaluated")
     y_val, y_test = (parts[s][CODES].to_numpy(int) for s in ("val", "test"))
-    test = load_windows(parts["test"], args.workers)
+    val, test = (load_windows(parts[s], args.workers) for s in ("val", "test"))
 
     if args.model == "direct":
         model = build_model("direct", args.checkpoint, args.seed).to(device)
-        p = predict(model, *test, device)[:, TASK_INDEX]
-        report(y_test, p, evaluated, out_dir / "direct.csv")
+        report((parts["val"], y_val, predict(model, *val, device)[:, TASK_INDEX]),
+               (parts["test"], y_test, predict(model, *test, device)[:, TASK_INDEX]),
+               evaluated, out_dir / "direct.csv")
         return
 
-    val = load_windows(parts["val"], args.workers)
     for b in args.budgets:
         sub = subsample(parts["train"], b, args.seed)
         print(f"\n[{args.dataset} | {args.model} | budget {b}] {len(sub)} training recordings")
         model = build_model(args.model, args.checkpoint, args.seed).to(device)
         model = train(model, TRAIN[args.model], sub, val, y_val, evaluated, device,
                       args.seed, args.workers)
-        report(y_test, predict(model, *test, device), evaluated, out_dir / f"{args.model}_{b}.csv")
+        report((parts["val"], y_val, predict(model, *val, device)),
+               (parts["test"], y_test, predict(model, *test, device)), evaluated,
+               out_dir / f"{args.model}_{b}.csv", model if args.save_weights else None)
 
 
 if __name__ == "__main__":

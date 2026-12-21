@@ -29,7 +29,7 @@ Use `--records-dir` if the WFDB records are stored elsewhere.
 - **Labels** (`labels.py`): 35 labels read from the diagnosis text. 29 are known to ECGFounder,
   each tied to a row of its 150-label output; 6 are novel. Only labels with at least 100 positive
   recordings are used.
-- **Split**: by patient, 70/10/20 % train/validation/test, seed 42. Recordings with none of the
+- **Split**: by patient, 72/8/20 % train/validation/test, seed 42. Recordings with none of the
   35 labels are dropped. The result is 8,649 / 957 / 2,421 recordings. Training subsets of each
   budget are drawn from the training set with seed 42.
 - **Training**: random 10 s clips, Adam (weight decay 1e-5), batch 32, at most 50 epochs. The
@@ -38,7 +38,7 @@ Use `--records-dir` if the WFDB records are stored elsewhere.
   - Fine-tuning uses lr 1e-4. The known rows of the new output layer are copied from ECGFounder's
     pretrained rows.
   - The scratch models use lr 1e-3.
-- **Evaluation**: each test recording is covered by overlapping 10 s patches and the predictions
+- **Evaluation**: AUROC, sensitivity and specificity per label. Each test recording is covered by overlapping 10 s patches and the predictions
   are averaged. For `direct`, each novel label is scored as 1 − p(NORMAL ECG).
 
 `direct` should give macro-AUROC 0.811 on known labels and 0.536 on novel labels. Training runs vary

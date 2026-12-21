@@ -27,7 +27,8 @@ python echonext/run.py --model resnet --budgets 100 500 1000 3000 full
 - **Label**: moderate or greater structural heart disease on echocardiography
   (`shd_moderate_or_greater_flag`), one binary label that ECGFounder was not trained on (novel).
 - **Split**: the dataset's own split, 72,475 / 4,626 / 5,442 train/validation/test recordings.
-  - Only the first 1,000 validation recordings are used, to select the epoch.
+  - Only the first 1,000 validation recordings are used, to select the epoch and the decision
+    threshold.
   - Each training budget keeps the class balance of the full training set. `--seed` controls the
     subset, the initialisation and the shuffling.
 - **Preprocessing**: 50 Hz notch filter, 0.67–40 Hz band-pass filter, subtraction of a 0.4 s running
@@ -44,7 +45,7 @@ python echonext/run.py --model resnet --budgets 100 500 1000 3000 full
 
   - Fine-tuning starts from a randomly initialised output layer.
   - `ft` and `net1d` use dropout 0.2.
-- **Evaluation**: AUROC on the full test set. `direct` scores the label as 1 − p(NORMAL ECG).
+- **Evaluation**: AUROC, sensitivity and specificity on the full test set. `direct` scores the label as 1 − p(NORMAL ECG).
 
 Test AUROC reported in the paper:
 

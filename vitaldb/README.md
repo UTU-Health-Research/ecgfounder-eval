@@ -47,7 +47,7 @@ To test the pipeline first, use `build_windows.py --case-ids 1001 1002`.
   - Fine-tuning uses lr 1e-4. Each known row of the new output layer starts from the mean of
     ECGFounder's matching rows.
   - The scratch models use lr 1e-3.
-- **Evaluation**: one-vs-rest AUROC per class. Classes with fewer than 10 test windows are not
+- **Evaluation**: one-vs-rest AUROC, sensitivity and specificity per class. Classes with fewer than 10 test windows are not
   scored. For `direct`, a known class takes the maximum over its ECGFounder rows, and each novel
   class is scored as 1 − p(NORMAL ECG).
 

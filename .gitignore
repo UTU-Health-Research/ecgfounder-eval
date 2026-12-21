@@ -228,3 +228,6 @@ results/
 *.npz
 *.mat
 *.hea
+*.csv
+*.gz
+!cinc/splits/*.csv

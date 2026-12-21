@@ -14,7 +14,8 @@ Models
 
 Input: 10 s at 250 Hz, filtered, resampled to 500 Hz, z-scored. Training: BCE
 loss, Adam (wd 1e-5), batch 256, early stopping on validation AUROC after a
-burn-in period, best validation epoch restored.
+burn-in period, best validation epoch restored. Sensitivity and specificity use
+the threshold with the highest Youden's J on the same validation recordings.
 """
 import argparse
 import copy
@@ -33,6 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from common.ecg import filter_ecg, load_backbone, per_label_auroc, set_seeds, z_score  # noqa: E402
 from common.net1d import ecgfounder_net1d  # noqa: E402
 from common.resnet import SEResNet1D  # noqa: E402
+from common.results import add_thresholds, save_run  # noqa: E402
 
 LABEL = "shd_moderate_or_greater_flag"
 NORMAL_ECG_TASK_INDEX = 2    # row of NORMAL ECG in ECGFounder's 150-label head
@@ -148,9 +150,11 @@ def train(model, cfg, train_dl, val_dl, device):
     return model
 
 
-def report(gt, pred, out_csv):
-    table = per_label_auroc(gt, pred, [LABEL], ["NOVEL"])
-    table.to_csv(out_csv, index=False)
+def report(val, test, out_csv, model=None):
+    """val, test: (labels, scores); the ids are the rows of the waveform files."""
+    val, test = ((np.arange(len(y)), y, p) for y, p in (val, test))
+    table = add_thresholds(per_label_auroc(*test[1:], [LABEL], ["NOVEL"]), *val[1:], *test[1:])
+    save_run(out_csv, table, [LABEL], val, test, model)
     print(f"  test AUROC {table.auroc[0]:.3f}  -> {out_csv}")
 
 
@@ -163,6 +167,8 @@ def main():
                     help="folder with echonext_metadata_100k.csv and EchoNext_*_waveforms.npy")
     ap.add_argument("--checkpoint", type=Path, default=Path("checkpoints/12_lead_ECGFounder.pth"))
     ap.add_argument("--out-dir", type=Path, default=Path("results/echonext"))
+    ap.add_argument("--save-weights", action="store_true",
+                    help="also save the trained weights (<out-dir>/<model>_<budget>.pth)")
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--seed", type=int, default=682518509,
                     help="seed for the training subset, initialisation and shuffling")
@@ -172,17 +178,19 @@ def main():
     args.out_dir.mkdir(parents=True, exist_ok=True)
     test_dl = make_loader(args.data_dir, "test", load_labels(args.data_dir, "test"),
                           workers=args.workers)
+    val_dl = make_loader(args.data_dir, "val", load_labels(args.data_dir, "val")[:N_VAL],
+                         workers=args.workers)
 
     if args.model == "direct":
         model = ecgfounder_net1d(in_channels=12, n_classes=150)
         load_backbone(model, args.checkpoint)
-        gt, pred150 = predict(model.to(device), test_dl, device)
-        report(gt, 1.0 - pred150[:, [NORMAL_ECG_TASK_INDEX]], args.out_dir / "direct.csv")
+        model.to(device)
+        val, test = ((gt, 1.0 - pred150[:, [NORMAL_ECG_TASK_INDEX]]) for gt, pred150 in
+                     (predict(model, dl, device) for dl in (val_dl, test_dl)))
+        report(val, test, args.out_dir / "direct.csv")
         return
 
     train_labels = load_labels(args.data_dir, "train")
-    val_dl = make_loader(args.data_dir, "val", load_labels(args.data_dir, "val")[:N_VAL],
-                         workers=args.workers)
     for b in args.budgets:
         n = None if b == "full" else int(b)
         sub = subsample(train_labels, n, args.seed)
@@ -193,7 +201,8 @@ def main():
         train_dl = make_loader(args.data_dir, "train", sub, shuffle=True, workers=args.workers)
         model = build_model(args.model, args.checkpoint).to(device)
         model = train(model, cfg, train_dl, val_dl, device)
-        report(*predict(model, test_dl, device), args.out_dir / f"{args.model}_{b}.csv")
+        report(predict(model, val_dl, device), predict(model, test_dl, device),
+               args.out_dir / f"{args.model}_{b}.csv", model if args.save_weights else None)
 
 
 if __name__ == "__main__":
