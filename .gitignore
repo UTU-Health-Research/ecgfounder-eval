@@ -230,4 +230,3 @@ results/
 *.hea
 *.csv
 *.gz
-!cinc/splits/*.csv

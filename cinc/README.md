@@ -16,7 +16,8 @@ and point `--root` at the `training/` folder (containing `chapman_shaoxing/`, `n
 
 ```bash
 python cinc/prepare_data.py --root path/to/challenge-2021/1.0.3/training   # -> data/cinc/{Chapman,CPSC,G12EC,PTB}.csv
-python cinc/find_duplicates.py        # -> data/cinc/test_exclusions.csv (219 recordings)
+python cinc/split.py                  # -> data/cinc/splits/{Chapman,CPSC,G12EC,PTB}.csv
+python cinc/find_duplicates.py        # -> data/cinc/test_exclusions.csv
 python cinc/run.py --dataset CPSC --model direct
 python cinc/run.py --dataset CPSC --model ft     --budgets 100 500 1000 3000 full
 python cinc/run.py --dataset CPSC --model net1d  --budgets 100 500 1000 3000 full
@@ -32,12 +33,14 @@ python cinc/run.py --dataset CPSC --model resnet --budgets 100 500 1000 3000 ful
   - Kept: adults (age ≥ 18) with sex recorded and at least one of 17 labels (SNOMED-CT codes).
   - SNOMED 164947007 (prolonged PR interval) counts as 1st degree AV block (270492004).
   - Only 500 Hz recordings are used: 41,757 / 5,975 / 8,825 / 21,033 recordings.
-- **Split** (`splits/`): 72/8/20 % train/validation/test by recording, stratified on the 17 labels
-  (seed 42). The files list the record names of each split, so the split is exactly the paper's.
+- **Split** (`split.py`): 72/8/20 % train/validation/test by recording, stratified on the 17 labels
+  (seed 42). The result depends on the order in which the recordings are listed, so it is not
+  identical to the paper's split. To use another split, put its files (columns `record`, `split`) in
+  `data/cinc/splits/`; `split.py` keeps existing files.
   A label is evaluated if it has at least 5 positives in the dataset.
 - **Duplicates**: some recordings occur more than once under different names, and copies can fall in
   different splits. Test recordings that copy a training or validation recording, and repeats within
-  the test set, are left out: 10 of 8,353 (Chapman), 164 of 1,192 (CPSC), 36 of 1,784 (G12EC) and 9
+  the test set, are left out. In the paper: 10 of 8,353 (Chapman), 164 of 1,192 (CPSC), 36 of 1,784 (G12EC) and 9
   of 4,219 (PTB). `find_duplicates.py` finds them by comparing the raw signals.
   Training and validation sets are unchanged.
 - **Subsets**: each budget is a random sample of the training set (seed 42).
@@ -53,7 +56,7 @@ python cinc/run.py --dataset CPSC --model resnet --budgets 100 500 1000 3000 ful
   whole recording, for validation and test. Reported per label: AUROC, sensitivity and specificity.
   `run.py` prints macro-AUROC over all evaluated labels, and over those with at least 10 test positives (this differs only for CPSC).
 
-Test macro-AUROC over all evaluated labels (CPSC: 13, PTB: 16, others: 17):
+Test macro-AUROC in the paper over all evaluated labels (CPSC: 13, PTB: 16, others: 17):
 
 | Model | Chapman | CPSC | G12EC | PTB |
 |---|---|---|---|---|
@@ -75,4 +78,4 @@ Test macro-AUROC over all evaluated labels (CPSC: 13, PTB: 16, others: 17):
 | `resnet` full | 0.976 | 0.914 | 0.929 | 0.967 |
 
 CPSC with at least 10 test positives (8 labels): `direct` 0.919, `ft` 100 0.936, `ft` full 0.967.
-A different GPU can change the last digit.
+Results will differ slightly with a newly made split.

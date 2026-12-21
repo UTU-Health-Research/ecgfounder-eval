@@ -12,7 +12,7 @@ identical (same shape, same values). A test recording is listed when
   conflicting_labels  its signal occurs more than once in test with different
                       labels (all copies are listed).
 
-    python cinc/find_duplicates.py      # after prepare_data.py
+    python cinc/find_duplicates.py      # after split.py
 
 Writes data/cinc/test_exclusions.csv; run.py leaves these recordings out of the
 test set.

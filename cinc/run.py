@@ -6,7 +6,7 @@ ECGFounder without local training. All 17 labels are known to ECGFounder.
     python cinc/run.py --dataset CPSC --model direct
     python cinc/run.py --dataset CPSC --model ft --budgets 100 500 1000 3000 full
 
-Split: the 72/8/20 % train/validation/test split in cinc/splits/ (500 Hz
+Split: the 72/8/20 % train/validation/test split written by split.py (500 Hz
 recordings only). A label is evaluated if it has at least 5 positives in the
 dataset.
 
@@ -121,7 +121,10 @@ def load_windows(df, workers):
 
 def read_dataset(data_dir, name):
     """Recordings of one dataset in the order of its split file, with a 'split' column."""
-    split = pd.read_csv(Path(__file__).resolve().parent / "splits" / f"{name}.csv")
+    path = data_dir / "splits" / f"{name}.csv"
+    if not path.exists():
+        raise SystemExit(f"{path} not found; run cinc/split.py first")
+    split = pd.read_csv(path)
     df = pd.read_csv(data_dir / f"{name}.csv")
     df["record"] = [Path(p).stem for p in df["path"]]
     df = split.merge(df[df["fs"] == FS], on="record", how="left")

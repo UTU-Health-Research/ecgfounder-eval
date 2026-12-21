@@ -34,8 +34,8 @@ specificity per label; AUROC difference between fine-tuning and training from sc
 
 This repository contains code only, no recordings or labels; get the data from the sources named in
 each folder. The pediatric, VitalDB and Icentia11k patient splits are recreated by the code (seed 42).
-EchoNext uses the split that comes with the dataset. For CinC, `cinc/splits/` lists the record names
-of each split.
+EchoNext uses the split that comes with the dataset. For CinC, `cinc/split.py` makes a split with the
+paper's method, but not the identical one (see `cinc/README.md`).
 
 ## Setup
 
